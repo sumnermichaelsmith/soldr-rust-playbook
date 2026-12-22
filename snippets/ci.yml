@@ -1,0 +1,104 @@
+name: ci
+
+# The single PR entrypoint (forge-ci/ci.yml: one gate workflow, GEN-001/GEN-008).
+# A precheck that installs nothing gates the compile-bearing jobs (GEN-002,
+# GEN-036). Every Linux job asks actions/pool-select for a Dell-first runner
+# and fails open to hosted ubuntu-24.04 (GEN-034).
+#
+# Replace every <40-hex-sha> with a real pin. The pool-select pin must match
+# the ci.toml workflow allowlist; the ci_lint checkout ref (when you adopt
+# ci.toml + ci_lint precheck) must equal ci.toml's `linter` pin (CT-004).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  select-pool:
+    name: Select runner pool
+    runs-on: ${{ vars.FORGE_QUICK_LABELS != '' && fromJSON(vars.FORGE_QUICK_LABELS) || 'ubuntu-24.04' }}
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      id-token: write          # Signal routing
+    outputs:
+      runs-on: ${{ steps.pool.outputs.runs-on }}
+    steps:
+      - name: Route Dell-first
+        id: pool
+        uses: forge-ci/ci.yml/actions/pool-select@<40-hex-sha>
+        with:
+          labels: ${{ vars.FORGE_POOL_LABELS }}
+          onboarded-labels: ${{ vars.FORGE_POOL_LABELS }}
+          # Leave `source` unset: Dell-first Signal routing, hosted fallback.
+          fallback: ubuntu-24.04
+
+  precheck:
+    name: Precheck (installs nothing)
+    needs: [select-pool]
+    runs-on: ${{ fromJSON(needs.select-pool.outputs.runs-on) }}
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@<40-hex-sha>
+        with:
+          persist-credentials: false
+      # Option A: your own stdlib manifest gate (as in soldr-rust-demo).
+      - name: Manifests agree
+        run: python3 ci/check_manifest.py
+      # Option B: the full ci.toml contract, checked out from forge-ci/ci.yml.
+      # - name: Checkout CI policy
+      #   uses: actions/checkout@<40-hex-sha>
+      #   with:
+      #     repository: forge-ci/ci.yml
+      #     ref: <same 40-hex-sha as ci.toml linter>
+      #     path: .ci-lint
+      #     persist-credentials: false
+      # - name: Precheck
+      #   env: { PYTHONPATH: .ci-lint }
+      #   run: python3 -P -m ci_lint precheck --repo .
+
+  lint:
+    name: Lint (soldr lint)
+    needs: [select-pool, precheck]
+    runs-on: ${{ fromJSON(needs.select-pool.outputs.runs-on) }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@<40-hex-sha>
+        with:
+          persist-credentials: false
+      - name: Setup soldr
+        uses: forge-ci/setup-soldr@v0
+        with:
+          cache: true
+      - name: Soldr lint
+        # Declared once in Cargo.toml [workspace.metadata.soldr.lint] (RUST-034).
+        run: soldr lint rust --check
+
+  test:
+    name: Test (soldr ci-test)
+    needs: [select-pool, precheck]
+    runs-on: ${{ fromJSON(needs.select-pool.outputs.runs-on) }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@<40-hex-sha>
+        with:
+          persist-credentials: false
+      - name: Setup soldr
+        uses: forge-ci/setup-soldr@v0
+        with:
+          cache: true
+      - name: Soldr ci-test
+        run: soldr ci-test

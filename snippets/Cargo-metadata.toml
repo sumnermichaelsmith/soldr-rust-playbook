@@ -1,0 +1,54 @@
+# Drop these tables into the root Cargo.toml of a new Rust repository.
+# They are the whole "single-engine lint + shared cache" contract (RUST-034,
+# RUST-035) as far as Cargo is concerned.
+
+# ── Canonical fleet dependency profile ─────────────────────────────────────
+# `package."*"` matches every non-workspace dependency. Workspace crates keep
+# their own [profile.dev]/[profile.test] settings. codegen-units = 256 is
+# mandatory whenever the profile overrides codegen-units.
+[profile.dev.package."*"]
+debug = false
+opt-level = 0
+codegen-units = 256
+
+[profile.test.package."*"]
+debug = false
+opt-level = 0
+codegen-units = 256
+
+# ── Lint floor ────────────────────────────────────────────────────────────
+# Every member opts in with `[lints] workspace = true`.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+unwrap_in_result = "deny"
+panic_in_result_fn = "deny"
+expect_used = "warn"          # clippy runs -D warnings, so annotate exceptions
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+cognitive_complexity = "warn"
+too_many_lines = "warn"
+
+# ── Authoritative target list ─────────────────────────────────────────────
+# Read by `soldr lint`, `soldr prepare --target all`, and ci.toml [platforms].
+[workspace.metadata.soldr]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
+
+# ── Dylint libraries (optional) ──────────────────────────────────────────
+# Each library is a standalone crate/workspace with its own nightly pin.
+# [workspace.metadata.dylint]
+# libraries = [{ path = "dylints/*" }]
+
+# ── The one lint engine ──────────────────────────────────────────────────
+# `soldr lint rust --check` executes these in order. Add "dylint" only once
+# libraries are declared above. `extra` runs fast static checks in the same
+# pass, e.g. extra = [["python3", "ci/check_manifest.py"]].
+[workspace.metadata.soldr.lint]
+steps = ["fmt", "clippy"]
+# dylint_targets = "all"      # "all" | "host" | explicit triple list

@@ -1,0 +1,9 @@
+# Fleet-pinned Rust toolchain (forge-ci/ci.yml, RUST-035).
+# Keep this channel identical to sister repositories: zccache keys include the
+# compiler version, so a different channel shares nothing with the fleet.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+# Declare cross targets here (preferred, setup-soldr honors it during install)
+# or imperatively via `soldr rustup target add <triple>`.
+# targets = ["aarch64-pc-windows-msvc"]
