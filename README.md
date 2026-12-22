@@ -22,7 +22,7 @@ gh repo create my-rust-tool --public --clone && cd my-rust-tool
 cargo init --lib                                     # or copy a layout, see Step 3
 uv tool install --upgrade soldr                      # the front door
 printf '[toolchain]\nchannel = "1.98.1"\ncomponents = ["rustfmt", "clippy"]\n' > rust-toolchain.toml
-soldr cargo test && soldr lint rust --check && soldr ci-test
+soldr cargo test && soldr lint rust --check
 ```
 
 Then copy the `[profile.*.package."*"]` block, the `[workspace.metadata.soldr]` manifest, `ci/check_manifest.py`, and the `.github/workflows/ci.yml` gate from the **[demo repo](https://github.com/sumnermichaelsmith/soldr-rust-demo)** — and, if you want the full contract, adopt `ci.toml` schema 3 the way the **[reference template](https://github.com/zackees/template-python-rust-cmd)** does.
@@ -40,7 +40,7 @@ Then copy the `[profile.*.package."*"]` block, the `[workspace.metadata.soldr]` 
 | Transparent compilation cache, shared across branches/worktrees | `soldr cargo …` + `soldr-daemon` | no repo config — built in |
 | Cross-repo third-party cache hits (`0/187 → ≥85–90%`) | fleet toolchain pin + canonical dependency profiles | `rust-toolchain.toml`, `Cargo.toml` (`RUST-035`) |
 | One lint engine, local == CI | `[workspace.metadata.soldr.lint]` + `soldr lint` | `Cargo.toml` (`RUST-034`) |
-| One prescribed test DAG | `soldr ci-test` | no repo config |
+| One prescribed test DAG | `soldr ci-test` when Dylint libraries are declared; `soldr cargo test` otherwise | no repo config |
 | A 5-second fail-fast PR gate | install-nothing precheck | `ci/check_manifest.py`, `ci.yml` (`GEN-036`) |
 | Dell-first Linux runners with hosted fail-open | `forge-ci/ci.yml/actions/pool-select` | `.github/workflows/ci.yml` (`GEN-034`) |
 | Warm node-local toolchain + dual-key zccache | `forge-ci/setup-soldr@v0` on pooled runners | `.github/workflows/ci.yml` (`CACHE-042`) |
@@ -280,7 +280,7 @@ rustflags = ["-C", "link-arg=-fuse-ld=mold"]
 ```bash
 soldr cargo build --release       # or: soldr build --release
 soldr cargo test --workspace      # or: soldr test --workspace
-soldr ci-test                     # the prescribed CI DAG, locally
+soldr cargo test --workspace      # the test domain, or `soldr ci-test` with Dylint
 soldr lint rust --check           # fmt + clippy (across targets) + dylint
 soldr status                      # what the cache is doing
 ```
@@ -309,7 +309,7 @@ sequenceDiagram
     C-->>D: ✅ tests
 ```
 
-**Testing strategy, in one line:** use `soldr ci-test`. A hand-rolled `fmt && clippy && nextest && --doc` sequence recompiles the same crates several times and drifts from what CI runs. `soldr ci-test --explain-plan --format json` shows the DAG without compiling; `--no-run --target <triple>` writes a nextest archive for replay on the target.
+**Testing strategy, in one line:** use `soldr ci-test` — it requires at least one library under `[workspace.metadata.dylint]`; a repo without Dylint libraries runs `soldr cargo test --workspace` instead. A hand-rolled `fmt && clippy && nextest && --doc` sequence recompiles the same crates several times and drifts from what CI runs. `soldr ci-test --explain-plan --format json` shows the DAG without compiling; `--no-run --target <triple>` writes a nextest archive for replay on the target.
 
 ---
 
@@ -325,7 +325,7 @@ flowchart TB
     dell --> pre["precheck<br/><i>installs nothing</i>"]
     hosted --> pre
     pre --> lint["lint · soldr lint rust --check"]
-    pre --> test["test · soldr ci-test"]
+    pre --> test["test · soldr cargo test"]
     lint --> gate(["CI OK"])
     test --> gate
     style sel fill:#1f6feb,color:#fff
@@ -391,7 +391,7 @@ linter  = "forge-ci/ci.yml@<40-hex-sha>"   # MUST equal the workflow's pinned .c
 linux-x64 = { target = "x86_64-unknown-linux-gnu", runs-on = "ubuntu-24.04", group = "linux" }
 
 [suites]
-unit = { run = "soldr ci-test", required = true }
+unit = { run = "soldr cargo test --workspace", required = true }
 
 [flow.pr]
 platforms = ["linux-x64"]

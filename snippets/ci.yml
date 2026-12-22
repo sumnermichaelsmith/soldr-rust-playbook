@@ -87,7 +87,7 @@ jobs:
         run: soldr lint rust --check
 
   test:
-    name: Test (soldr ci-test)
+    name: Test (soldr cargo test)
     needs: [select-pool, precheck]
     runs-on: ${{ fromJSON(needs.select-pool.outputs.runs-on) }}
     timeout-minutes: 30
@@ -100,5 +100,7 @@ jobs:
         uses: forge-ci/setup-soldr@v0
         with:
           cache: true
-      - name: Soldr ci-test
-        run: soldr ci-test
+      - name: Soldr test
+        # soldr ci-test is the frozen DAG but requires Dylint libraries under
+        # [workspace.metadata.dylint]; without them run the test domain itself.
+        run: soldr cargo test --workspace --all-targets
